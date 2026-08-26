@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -475,23 +474,11 @@ func (s *Syncer) processReply(batch *pebble.Batch, action *actionstream.Action) 
 
 func (s *Syncer) decodeForumContent(channelID uint64, msg *Message) {
 	info := s.channels.Get(channelID)
-	if info == nil || info.Format != "forum" {
+	if info == nil || !isForumFormat(info.Format) {
 		return
 	}
-	decoded, err := base64.StdEncoding.DecodeString(msg.Content)
-	if err != nil {
-		logger.Printf("debug-parse", "  -> forum base64 decode failed seq=%d: %v", msg.Seq, err)
-		return
-	}
-	title, body, tags, err := decodePostContent(decoded)
-	if err != nil {
-		logger.Printf("debug-parse", "  -> forum decode failed seq=%d: %v", msg.Seq, err)
-		return
-	}
-	msg.Title = title
-	msg.Body = body
-	if len(tags) > 0 {
-		msg.Tags = tags
+	if !decodeForumMessage(msg) {
+		logger.Printf("debug-parse", "  -> forum decode failed seq=%d", msg.Seq)
 	}
 }
 

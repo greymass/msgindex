@@ -144,6 +144,17 @@ func (s *Store) BackfillTagIndex() error {
 		return nil
 	}
 
+	forumChannels := make(map[uint64]bool)
+	channels, err := s.GetAllChannels()
+	if err != nil {
+		return err
+	}
+	for _, info := range channels {
+		if isForumFormat(info.Format) {
+			forumChannels[info.ID] = true
+		}
+	}
+
 	iter, err := s.db.NewIter(&pebble.IterOptions{
 		LowerBound: []byte{PrefixMessage},
 		UpperBound: []byte{PrefixMessage + 1},
@@ -155,7 +166,7 @@ func (s *Store) BackfillTagIndex() error {
 
 	batch := s.db.NewIndexedBatch()
 	defer batch.Close()
-	scanned, indexed := 0, 0
+	scanned, indexed, decoded := 0, 0, 0
 	for iter.First(); iter.Valid(); iter.Next() {
 		if len(iter.Key()) != 9 {
 			continue
@@ -165,6 +176,12 @@ func (s *Store) BackfillTagIndex() error {
 			continue
 		}
 		scanned++
+		if forumChannels[msg.ChannelID] && msg.Type == "" && !msg.Deleted && msg.Title == "" && msg.Body == "" && decodeForumMessage(&msg) {
+			decoded++
+			if err := s.WriteMessage(batch, &msg); err != nil {
+				return err
+			}
+		}
 		if len(msg.Tags) == 0 && msg.ReplyTo > 0 {
 			root := msg.ThreadRoot
 			if root == 0 {
@@ -195,6 +212,6 @@ func (s *Store) BackfillTagIndex() error {
 	if err := batch.Commit(pebble.Sync); err != nil {
 		return err
 	}
-	logger.Printf("startup", "Tag index built: %d of %d messages indexed", indexed, scanned)
+	logger.Printf("startup", "Tag index built: %d of %d messages indexed, %d forum messages decoded", indexed, scanned, decoded)
 	return nil
 }

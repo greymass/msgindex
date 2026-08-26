@@ -24,7 +24,7 @@ const (
 
 const TagTupleLen = 3
 
-const TagIndexVersion uint64 = 1
+const TagIndexVersion uint64 = 2
 
 // TagTuple holds the first three forum tags as names; unused positions are zero.
 type TagTuple [TagTupleLen]uint64
@@ -215,6 +215,29 @@ func encodeThreadMetaKey(seq uint64) []byte {
 	key[0] = PrefixThreadMeta
 	binary.BigEndian.PutUint64(key[1:], seq)
 	return key
+}
+
+// The format is the contract account: forum.msg on Vaulta, forum.gm on Jungle 4.
+func isForumFormat(format string) bool {
+	return format == "forum" || strings.HasPrefix(format, "forum.")
+}
+
+func decodeForumMessage(msg *Message) bool {
+	decoded, err := base64.StdEncoding.DecodeString(msg.Content)
+	if err != nil {
+		return false
+	}
+	title, body, tags, err := decodePostContent(decoded)
+	if err != nil {
+		return false
+	}
+	msg.Title = title
+	msg.Body = body
+	msg.Tags = nil
+	if len(tags) > 0 {
+		msg.Tags = tags
+	}
+	return true
 }
 
 func decodePostContent(data []byte) (title, body string, tags []string, err error) {

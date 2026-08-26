@@ -607,3 +607,76 @@ func TestGetTagSummaryEndpoint(t *testing.T) {
 		t.Errorf("expected 400 without channel, got %d", code)
 	}
 }
+
+func TestIsForumFormat(t *testing.T) {
+	for _, f := range []string{"forum", "forum.msg", "forum.gm"} {
+		if !isForumFormat(f) {
+			t.Errorf("expected %q to be a forum format", f)
+		}
+	}
+	for _, f := range []string{"", "chat.msg", "forumx", "blog.msg"} {
+		if isForumFormat(f) {
+			t.Errorf("expected %q not to be a forum format", f)
+		}
+	}
+}
+
+func TestDeployedFormatNameDecodesAndIndexes(t *testing.T) {
+	env := newTestEnv(t)
+	defer env.cleanup()
+	channelID := chain.StringToName("governance")
+	env.channels.SetOwner(channelID, "governance", "unicove.msg")
+	env.channels.SetFormat(channelID, "forum.msg")
+
+	env.sendPost(t, 10, "alice", "governance", "position paper", []string{"msig", "greymass", "vp42"})
+
+	msg, _ := env.store.GetMessage(10)
+	if msg.Body != "position paper" || len(msg.Tags) != 3 {
+		t.Fatalf("expected decoded forum fields under format forum.msg, got body=%q tags=%v", msg.Body, msg.Tags)
+	}
+	msgs, _ := env.store.GetMessagesByTags(channelID, mustTuple(t, "msig", "greymass", "vp42"), 0, 0, 50, false)
+	if got := seqsOf(msgs); len(got) != 1 || got[0] != 10 {
+		t.Errorf("expected [10], got %v", got)
+	}
+}
+
+func TestBackfillDecodesUndecodedForumMessages(t *testing.T) {
+	env := newTestEnv(t)
+	defer env.cleanup()
+	channelID := chain.StringToName("forum")
+	tuple := mustTuple(t, "msig", "greymass", "vp42")
+
+	batch := env.store.NewBatch()
+	if err := env.store.WriteChannel(batch, &ChannelInfo{ID: channelID, Name: "forum", Owner: "wharfkittest", Format: "forum.gm"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := batch.Commit(pebble.Sync); err != nil {
+		t.Fatal(err)
+	}
+
+	content := base64.StdEncoding.EncodeToString(packPostContent("Title", "stored before the fix", []string{"msig", "greymass", "vp42"}))
+	env.writeMessage(t, &Message{Seq: 10, Sender: "alice", Channel: "forum", ChannelID: channelID, Content: content})
+	env.writeMessage(t, &Message{Seq: 11, Sender: "wharfkittest", Channel: "forum", ChannelID: channelID, Content: "set format to forum.gm", Type: "system"})
+	env.writeMessage(t, &Message{Seq: 12, Sender: "bob", Channel: "forum", ChannelID: channelID, Content: "not base64 at all!"})
+
+	if err := env.store.BackfillTagIndex(); err != nil {
+		t.Fatal(err)
+	}
+
+	msg, _ := env.store.GetMessage(10)
+	if msg.Body != "stored before the fix" || len(msg.Tags) != 3 {
+		t.Errorf("expected backfill to decode the stored post, got body=%q tags=%v", msg.Body, msg.Tags)
+	}
+	msgs, _ := env.store.GetMessagesByTags(channelID, tuple, 0, 0, 50, false)
+	if got := seqsOf(msgs); len(got) != 1 || got[0] != 10 {
+		t.Errorf("expected [10], got %v", got)
+	}
+	sys, _ := env.store.GetMessage(11)
+	if sys.Body != "" || sys.Title != "" {
+		t.Errorf("expected system message untouched, got %+v", sys)
+	}
+	plain, _ := env.store.GetMessage(12)
+	if plain.Body != "" || plain.Content != "not base64 at all!" {
+		t.Errorf("expected undecodable message untouched, got %+v", plain)
+	}
+}
