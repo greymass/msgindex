@@ -1,0 +1,5 @@
+/msgindex
+*.db
+*.sock
+*.log
+config.ini

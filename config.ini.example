@@ -1,0 +1,37 @@
+# msgindex configuration
+
+# Database
+db-path = ./msgindex.db
+
+# API
+http-listen = :9460
+http-socket = ./msgindex.sock
+
+# Data source
+actionstream-source = stream://localhost:9081
+msg-contract = msg
+# Comma-separated hook contracts whose allow/block/gate actions are indexed
+# hook-contracts = allow.msg,block.msg,tokenreq.msg
+
+# Retention (0 = unlimited)
+# retention-hours = 0
+
+# Sync
+batch-size = 1000
+
+# WebSocket
+backfill-limit = 50
+max-subs = 50
+
+# Logging
+# log-filter = startup,sync,http
+# log-file = ./msgindex.log
+
+# Performance
+# workers = 4
+# gogc = 100
+
+# Debug
+# debug = false
+# live = false
+# pprof-port = 6060
