@@ -176,7 +176,7 @@ func (s *Syncer) syncLoop() {
 
 			switch action.Action {
 			case "send", "reply", "edit", "del", "react", "unreact", "create", "setformat", "sethooks", "destroy", "setowner",
-			"allow", "disallow", "block", "unblock", "setgate", "removegate":
+				"allow", "disallow", "block", "unblock", "setgate", "removegate":
 			default:
 				continue
 			}

@@ -11,7 +11,7 @@ type Config struct {
 	LogFilter  []string `name:"log-filter" default:"startup,sync,http" help:"Log category filter (comma-separated)"`
 	LogFile    string   `name:"log-file" help:"Log output file path (logs to both stdout and file when set)"`
 
-	ActionStreamSource string `name:"actionstream-source" default:"stream://localhost:9081" help:"ActionStream source (stream://host:port or stream:///path/to.sock)"`
+	ActionStreamSource string   `name:"actionstream-source" default:"stream://localhost:9081" help:"ActionStream source (stream://host:port or stream:///path/to.sock)"`
 	MsgContract        string   `name:"msg-contract" default:"msg" help:"Message contract account"`
 	HookContracts      []string `name:"hook-contracts" help:"Hook contract accounts to monitor (comma-separated)"`
 

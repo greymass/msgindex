@@ -124,7 +124,6 @@ func handleStream(cfg *Config, channels *ChannelCache, bc *Broadcaster, w http.R
 		}
 	}()
 
-
 	for {
 		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 
@@ -196,4 +195,3 @@ func generateSubID() string {
 	crypto_rand.Read(buf[:])
 	return hex.EncodeToString(buf[:])
 }
-
