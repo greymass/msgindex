@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/greymass/roborovski/libraries/chain"
 	"github.com/greymass/roborovski/libraries/server"
@@ -42,6 +43,8 @@ func handleRPC(cfg *Config, store *Store, channels *ChannelCache, members *Membe
 		handleGetMessages(cfg, store, channels, w, r)
 	case "/v1/msg/get_threads":
 		handleGetThreads(cfg, store, w, r)
+	case "/v1/msg/get_tag_summary":
+		handleGetTagSummary(store, w, r)
 	case "/v1/msg/get_channels":
 		handleGetChannels(cfg, channels, w, r)
 	case "/v1/msg/get_members":
@@ -54,13 +57,36 @@ func handleRPC(cfg *Config, store *Store, channels *ChannelCache, members *Membe
 }
 
 type GetMessagesRequest struct {
-	Channel        string `json:"channel"`
-	Limit          int    `json:"limit"`
-	Before         uint64 `json:"before"`
-	After          uint64 `json:"after"`
-	Around         uint64 `json:"around"`
-	Thread         uint64 `json:"thread"`
-	IncludeDeleted bool   `json:"include_deleted"`
+	Channel        string   `json:"channel"`
+	Limit          int      `json:"limit"`
+	Before         uint64   `json:"before"`
+	After          uint64   `json:"after"`
+	Around         uint64   `json:"around"`
+	Thread         uint64   `json:"thread"`
+	Tags           []string `json:"tags"`
+	IncludeDeleted bool     `json:"include_deleted"`
+	OmitContent    bool     `json:"omit_content"`
+}
+
+func parseTagList(s string) []string {
+	if s == "" {
+		return nil
+	}
+	var tags []string
+	for _, t := range strings.Split(s, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	return tags
+}
+
+func omitDecodedContent(messages []Message) {
+	for i := range messages {
+		if messages[i].Title != "" || messages[i].Body != "" {
+			messages[i].Content = ""
+		}
+	}
 }
 
 func handleGetMessages(cfg *Config, store *Store, channels *ChannelCache, w http.ResponseWriter, r *http.Request) {
@@ -83,8 +109,12 @@ func handleGetMessages(cfg *Config, store *Store, channels *ChannelCache, w http
 		if s := r.URL.Query().Get("thread"); s != "" {
 			req.Thread, _ = strconv.ParseUint(s, 10, 64)
 		}
+		req.Tags = parseTagList(r.URL.Query().Get("tags"))
 		if r.URL.Query().Get("include_deleted") == "true" {
 			req.IncludeDeleted = true
+		}
+		if r.URL.Query().Get("omit_content") == "true" {
+			req.OmitContent = true
 		}
 	} else {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -101,13 +131,23 @@ func handleGetMessages(cfg *Config, store *Store, channels *ChannelCache, w http
 	if req.Limit <= 0 || req.Limit > 200 {
 		req.Limit = 50
 	}
+	if len(req.Tags) > TagTupleLen {
+		server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "tags accepts at most three names"})
+		return
+	}
 
 	channelID := chain.StringToName(req.Channel)
 
 	var messages []Message
 	var err error
 
-	if req.Thread > 0 {
+	if tuple, ok := tagTupleOf(req.Tags); ok {
+		messages, err = store.GetMessagesByTags(channelID, tuple, req.Before, req.After, req.Limit, req.IncludeDeleted)
+		if err != nil {
+			server.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+	} else if req.Thread > 0 {
 		replies, rerr := store.GetThreadReplies(channelID, req.Thread, req.Before, req.After, req.Limit, req.IncludeDeleted)
 		if rerr != nil {
 			server.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": rerr.Error()})
@@ -152,12 +192,75 @@ func handleGetMessages(cfg *Config, store *Store, channels *ChannelCache, w http
 	store.ResolveReplyPreviews(messages)
 	store.ResolveReactions(messages)
 	store.ResolveThreadMeta(messages)
+	if req.OmitContent {
+		omitDecodedContent(messages)
+	}
 
 	hasMore := len(messages) == req.Limit
 
 	server.WriteJSON(w, http.StatusOK, map[string]any{
 		"messages": messages,
 		"has_more": hasMore,
+	})
+}
+
+type GetTagSummaryRequest struct {
+	Channel string     `json:"channel"`
+	Tuples  [][]string `json:"tuples"`
+}
+
+func handleGetTagSummary(store *Store, w http.ResponseWriter, r *http.Request) {
+	var req GetTagSummaryRequest
+
+	if r.Method == http.MethodGet {
+		req.Channel = r.URL.Query().Get("channel")
+		for _, s := range r.URL.Query()["tags"] {
+			if tags := parseTagList(s); len(tags) > 0 {
+				req.Tuples = append(req.Tuples, tags)
+			}
+		}
+	} else {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+			return
+		}
+	}
+
+	if req.Channel == "" {
+		server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "channel is required"})
+		return
+	}
+	if len(req.Tuples) == 0 {
+		server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "tags is required"})
+		return
+	}
+	if len(req.Tuples) > MaxTagSummaryTuples {
+		server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "too many tuples"})
+		return
+	}
+
+	channelID := chain.StringToName(req.Channel)
+	summaries := make([]*TagSummary, 0, len(req.Tuples))
+	for _, tags := range req.Tuples {
+		if len(tags) > TagTupleLen {
+			server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "tags accepts at most three names"})
+			return
+		}
+		tuple, ok := tagTupleOf(tags)
+		if !ok {
+			server.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "tags is required"})
+			return
+		}
+		summary, err := store.GetTagSummary(channelID, tuple)
+		if err != nil {
+			server.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		summaries = append(summaries, summary)
+	}
+
+	server.WriteJSON(w, http.StatusOK, map[string]any{
+		"summaries": summaries,
 	})
 }
 

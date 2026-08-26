@@ -12,6 +12,8 @@ import (
 	"github.com/greymass/roborovski/libraries/logger"
 )
 
+const MaxStreamReadBytes = 4096
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 4096,
@@ -44,6 +46,7 @@ func handleStream(cfg *Config, channels *ChannelCache, bc *Broadcaster, w http.R
 		logger.Printf("http", "WebSocket upgrade failed: %v", err)
 		return
 	}
+	conn.SetReadLimit(MaxStreamReadBytes)
 	remoteAddr := conn.RemoteAddr().String()
 	connectedAt := time.Now()
 	subs := make(map[string]bool)

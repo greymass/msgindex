@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/greymass/roborovski/libraries/chain"
 )
@@ -18,7 +19,54 @@ const (
 	PrefixReaction   byte = 0x50
 	PrefixThreadIdx  byte = 0x60
 	PrefixThreadMeta byte = 0x70
+	PrefixTagIdx     byte = 0x80
 )
+
+const TagTupleLen = 3
+
+const TagIndexVersion uint64 = 1
+
+// TagTuple holds the first three forum tags as names; unused positions are zero.
+type TagTuple [TagTupleLen]uint64
+
+func tagTupleOf(tags []string) (TagTuple, bool) {
+	var tuple TagTuple
+	if len(tags) == 0 {
+		return tuple, false
+	}
+	for i := 0; i < TagTupleLen && i < len(tags); i++ {
+		tuple[i] = chain.StringToName(tags[i])
+	}
+	return tuple, true
+}
+
+func (t TagTuple) Strings() []string {
+	out := make([]string, 0, TagTupleLen)
+	for _, v := range t {
+		if v == 0 {
+			break
+		}
+		out = append(out, chain.NameToString(v))
+	}
+	return out
+}
+
+func encodeTagIdxPrefix(channelID uint64, tuple TagTuple) []byte {
+	key := make([]byte, 33)
+	key[0] = PrefixTagIdx
+	binary.BigEndian.PutUint64(key[1:9], channelID)
+	for i, v := range tuple {
+		binary.BigEndian.PutUint64(key[9+i*8:17+i*8], v)
+	}
+	return key
+}
+
+func encodeTagIdxKey(channelID uint64, tuple TagTuple, seq uint64) []byte {
+	key := make([]byte, 41)
+	copy(key, encodeTagIdxPrefix(channelID, tuple))
+	binary.BigEndian.PutUint64(key[33:41], seq)
+	return key
+}
 
 type Message struct {
 	Seq       uint64   `json:"seq"`
@@ -83,19 +131,25 @@ type MessagePreview struct {
 
 const MaxPreviewLength = 150
 
-func NewMessagePreview(msg *Message) *MessagePreview {
-	content := msg.Content
-	if len(content) > MaxPreviewLength {
-		if i := strings.LastIndex(content[:MaxPreviewLength], " "); i > MaxPreviewLength/2 {
-			content = content[:i] + "…"
-		} else {
-			content = content[:MaxPreviewLength] + "…"
-		}
+func truncatePreview(s string) string {
+	if len(s) <= MaxPreviewLength {
+		return s
 	}
+	cut := MaxPreviewLength
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if i := strings.LastIndex(s[:cut], " "); i > MaxPreviewLength/2 {
+		cut = i
+	}
+	return s[:cut] + "…"
+}
+
+func NewMessagePreview(msg *Message) *MessagePreview {
 	preview := &MessagePreview{
 		Seq:     msg.Seq,
 		Sender:  msg.Sender,
-		Content: content,
+		Content: truncatePreview(msg.Content),
 		Deleted: msg.Deleted,
 	}
 	body := msg.Body
@@ -107,14 +161,7 @@ func NewMessagePreview(msg *Message) *MessagePreview {
 		}
 	}
 	if body != "" {
-		if len(body) > MaxPreviewLength {
-			if i := strings.LastIndex(body[:MaxPreviewLength], " "); i > MaxPreviewLength/2 {
-				body = body[:i] + "…"
-			} else {
-				body = body[:MaxPreviewLength] + "…"
-			}
-		}
-		preview.Body = body
+		preview.Body = truncatePreview(body)
 	}
 	return preview
 }

@@ -699,6 +699,9 @@ func (s *Store) DeleteMessagesBeforeSeq(cutoffSeq uint64) (int, error) {
 				}
 				batch.Delete(encodeThreadIdxKey(msg.ChannelID, threadRoot, seq), nil)
 			}
+			if tuple, ok := tagTupleOf(msg.Tags); ok {
+				batch.Delete(encodeTagIdxKey(msg.ChannelID, tuple, seq), nil)
+			}
 		}
 
 		batch.Delete(encodeThreadMetaKey(seq), nil)

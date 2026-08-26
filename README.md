@@ -35,7 +35,7 @@ Run with `./msgindex --config config.ini`; a `config.ini` in the working directo
 
 ## API
 
-HTTP: `GET /v1/msg/get_messages`, `get_threads`, `get_channels`, `get_members`, `health`. `get_messages` also takes its arguments as a JSON body over `POST`.
+HTTP: `GET /v1/msg/get_messages`, `get_threads`, `get_tag_summary`, `get_channels`, `get_members`, `health`. `get_messages` and `get_tag_summary` also take their arguments as a JSON body over `POST`. On forum channels, `get_messages?tags=a,b,c` returns the messages whose first three tags match in order, and `get_tag_summary` returns a count and latest-message preview per tuple.
 
 WebSocket: `/v1/msg/stream` accepts `subscribe` (with `channel`, `sub_id`, and an optional `backfill` count), `unsubscribe`, and `ping`. A subscription receives a `backfill` batch, then live `message`, `message_edited`, `message_deleted`, `reaction_added`, `reaction_removed`, `member_joined`, and `thread_metadata_updated` events, with a `heartbeat` every 30 seconds.
 

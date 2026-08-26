@@ -366,6 +366,9 @@ func (s *Syncer) processSend(batch *pebble.Batch, action *actionstream.Action) e
 	if err := s.store.WriteMessage(batch, msg); err != nil {
 		return err
 	}
+	if err := s.writeTagIndex(batch, msg); err != nil {
+		return err
+	}
 
 	logger.Printf("debug-parse", "  -> message seq=%d channel=%s sender=%s", msg.Seq, msg.Channel, msg.Sender)
 
@@ -434,10 +437,16 @@ func (s *Syncer) processReply(batch *pebble.Batch, action *actionstream.Action) 
 			threadRoot = parent.ReplyTo
 		}
 		msg.ReplyToPreview = NewMessagePreview(parent)
+		if len(msg.Tags) == 0 {
+			msg.Tags = parent.Tags
+		}
 	}
 	msg.ThreadRoot = threadRoot
 
 	if err := s.store.WriteMessage(batch, msg); err != nil {
+		return err
+	}
+	if err := s.writeTagIndex(batch, msg); err != nil {
 		return err
 	}
 
@@ -484,6 +493,14 @@ func (s *Syncer) decodeForumContent(channelID uint64, msg *Message) {
 	if len(tags) > 0 {
 		msg.Tags = tags
 	}
+}
+
+func (s *Syncer) writeTagIndex(batch *pebble.Batch, msg *Message) error {
+	tuple, ok := tagTupleOf(msg.Tags)
+	if !ok {
+		return nil
+	}
+	return s.store.WriteTagIndex(batch, msg.ChannelID, tuple, msg.Seq)
 }
 
 func (s *Syncer) updateThreadMeta(batch *pebble.Batch, parentSeq uint64, sender string, timestamp string) (*ThreadMeta, error) {
@@ -537,6 +554,7 @@ func (s *Syncer) processEdit(batch *pebble.Batch, action *actionstream.Action) e
 	}
 
 	timestamp := chain.Uint32ToTime(action.BlockTime)
+	oldTuple, hadTuple := tagTupleOf(msg.Tags)
 	msg.Content = data.Content
 	msg.EditedAt = timestamp
 	msg.Mutations = append(msg.Mutations, action.GlobalSeq)
@@ -544,8 +562,22 @@ func (s *Syncer) processEdit(batch *pebble.Batch, action *actionstream.Action) e
 	msg.Body = ""
 	msg.Tags = nil
 	s.decodeForumContent(channelID, msg)
+	if len(msg.Tags) == 0 && msg.ReplyTo > 0 {
+		if parent, err := s.store.GetMessageFromBatch(batch, msg.ReplyTo); err == nil && parent != nil {
+			msg.Tags = parent.Tags
+		}
+	}
 
 	if err := s.store.WriteMessage(batch, msg); err != nil {
+		return err
+	}
+	newTuple, hasTuple := tagTupleOf(msg.Tags)
+	if hadTuple && (!hasTuple || newTuple != oldTuple) {
+		if err := s.store.DeleteTagIndex(batch, channelID, oldTuple, msg.Seq); err != nil {
+			return err
+		}
+	}
+	if err := s.writeTagIndex(batch, msg); err != nil {
 		return err
 	}
 

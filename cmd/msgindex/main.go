@@ -91,6 +91,10 @@ func main() {
 	}
 	defer store.Close()
 
+	if err := store.BackfillTagIndex(); err != nil {
+		logger.Fatal("Failed to build tag index: %v", err)
+	}
+
 	channels := NewChannelCache()
 	channels.LoadFromStore(store)
 
