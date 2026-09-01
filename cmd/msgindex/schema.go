@@ -71,6 +71,7 @@ func encodeTagIdxKey(channelID uint64, tuple TagTuple, seq uint64) []byte {
 type Message struct {
 	Seq            uint64          `json:"seq"`
 	BlockNum       uint32          `json:"block_num"`
+	TrxID          string          `json:"trx_id,omitempty"`
 	Timestamp      string          `json:"timestamp"`
 	Sender         string          `json:"sender"`
 	Channel        string          `json:"channel"`

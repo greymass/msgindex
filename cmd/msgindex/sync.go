@@ -353,6 +353,7 @@ func (s *Syncer) processSend(batch *pebble.Batch, action *actionstream.Action) e
 	msg := &Message{
 		Seq:       action.GlobalSeq,
 		BlockNum:  action.BlockNum,
+		TrxID:     action.TrxID,
 		Timestamp: timestamp,
 		Sender:    data.Sender,
 		Channel:   data.Channel,
@@ -417,6 +418,7 @@ func (s *Syncer) processReply(batch *pebble.Batch, action *actionstream.Action) 
 	msg := &Message{
 		Seq:       action.GlobalSeq,
 		BlockNum:  action.BlockNum,
+		TrxID:     action.TrxID,
 		Timestamp: timestamp,
 		Sender:    data.Sender,
 		Channel:   data.Channel,
