@@ -567,65 +567,50 @@ func (s *Store) GetAllChannels() ([]*ChannelInfo, error) {
 }
 
 func (s *Store) CountChannelMessages(channelID uint64) uint64 {
-	startKey := encodeChannelIdxKey(channelID, 0)
-
-	endKey := make([]byte, 9)
-	endKey[0] = PrefixChannelIdx
-	binary.BigEndian.PutUint64(endKey[1:9], channelID+1)
-
-	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: startKey,
-		UpperBound: endKey,
-	})
-	if err != nil {
-		return 0
-	}
-	defer iter.Close()
-
 	var count uint64
-	for iter.First(); iter.Valid(); iter.Next() {
-		count++
-	}
+	s.forEachChannelMessage(channelID, func(msg *Message) {
+		if msg.Type != "system" {
+			count++
+		}
+	})
 	return count
 }
 
 func (s *Store) GetLastMessageTimestamp(channelID uint64) string {
-	startKey := encodeChannelIdxKey(channelID, 0)
+	var last string
+	s.forEachChannelMessage(channelID, func(msg *Message) {
+		if msg.Type != "system" {
+			last = msg.Timestamp
+		}
+	})
+	return last
+}
 
+func (s *Store) forEachChannelMessage(channelID uint64, fn func(*Message)) {
 	endKey := make([]byte, 9)
 	endKey[0] = PrefixChannelIdx
 	binary.BigEndian.PutUint64(endKey[1:9], channelID+1)
 
 	iter, err := s.db.NewIter(&pebble.IterOptions{
-		LowerBound: startKey,
+		LowerBound: encodeChannelIdxKey(channelID, 0),
 		UpperBound: endKey,
 	})
 	if err != nil {
-		return ""
+		return
 	}
 	defer iter.Close()
 
-	if !iter.Last() {
-		return ""
+	for iter.First(); iter.Valid(); iter.Next() {
+		key := iter.Key()
+		if len(key) != 17 {
+			continue
+		}
+		msg, err := s.GetMessage(binary.BigEndian.Uint64(key[9:17]))
+		if err != nil || msg == nil {
+			continue
+		}
+		fn(msg)
 	}
-
-	key := iter.Key()
-	if len(key) != 17 {
-		return ""
-	}
-
-	seq := binary.BigEndian.Uint64(key[9:17])
-	msgVal, closer, err := s.db.Get(encodeMessageKey(seq))
-	if err != nil {
-		return ""
-	}
-	defer closer.Close()
-
-	var msg Message
-	if err := json.Unmarshal(msgVal, &msg); err != nil {
-		return ""
-	}
-	return msg.Timestamp
 }
 
 func (s *Store) WriteMember(batch *pebble.Batch, info *MemberInfo) error {
@@ -664,6 +649,21 @@ func (s *Store) DeleteChannelMembers(batch *pebble.Batch, channelID uint64) erro
 	startKey := encodeMemberKey(channelID, 0)
 	endKey := encodeMemberKey(channelID+1, 0)
 	return batch.DeleteRange(startKey, endKey, nil)
+}
+
+func (s *Store) DeleteChannelIndexes(batch *pebble.Batch, channelID uint64) error {
+	for _, prefix := range []byte{PrefixChannelIdx, PrefixThreadIdx, PrefixTagIdx} {
+		start := make([]byte, 9)
+		start[0] = prefix
+		binary.BigEndian.PutUint64(start[1:], channelID)
+		end := make([]byte, 9)
+		end[0] = prefix
+		binary.BigEndian.PutUint64(end[1:], channelID+1)
+		if err := batch.DeleteRange(start, end, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) DeleteMessagesBeforeSeq(cutoffSeq uint64) (int, error) {

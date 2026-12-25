@@ -885,6 +885,9 @@ func (s *Syncer) processDestroy(batch *pebble.Batch, action *actionstream.Action
 	if err := s.store.DeleteChannelMembers(batch, channelID); err != nil {
 		return err
 	}
+	if err := s.store.DeleteChannelIndexes(batch, channelID); err != nil {
+		return err
+	}
 
 	logger.Printf("debug-parse", "  -> destroy channel=%s", data.Channel)
 	return nil
