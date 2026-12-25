@@ -680,3 +680,32 @@ func TestBackfillDecodesUndecodedForumMessages(t *testing.T) {
 		t.Errorf("expected undecodable message untouched, got %+v", plain)
 	}
 }
+
+func TestDelClearsForumText(t *testing.T) {
+	env := newTestEnv(t)
+	defer env.cleanup()
+	channelID := forumChannel(env, "governance", "unicove.msg")
+
+	env.sendPost(t, 10, "alice", "governance", "secret words", []string{"msig"})
+	env.replyPost(t, 11, 10, "bob", "governance", "a reply")
+	env.delPost(t, 12, 10, "alice", "governance")
+
+	msg, err := env.store.GetMessage(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !msg.Deleted || msg.Title != "" || msg.Body != "" {
+		t.Errorf("expected deleted post without title or body, got title=%q body=%q", msg.Title, msg.Body)
+	}
+
+	msgs, err := env.store.GetMessagesByChannel(channelID, 0, 0, 50, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.store.ResolveReplyPreviews(msgs)
+	for _, m := range msgs {
+		if m.Seq == 11 && (m.ReplyToPreview == nil || m.ReplyToPreview.Body != "") {
+			t.Errorf("expected reply preview without the deleted body, got %+v", m.ReplyToPreview)
+		}
+	}
+}

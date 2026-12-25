@@ -606,6 +606,8 @@ func (s *Syncer) processDel(batch *pebble.Batch, action *actionstream.Action) er
 	}
 
 	msg.Content = ""
+	msg.Title = ""
+	msg.Body = ""
 	msg.Deleted = true
 	msg.Mutations = append(msg.Mutations, action.GlobalSeq)
 
